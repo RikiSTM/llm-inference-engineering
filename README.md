@@ -17,16 +17,17 @@ Hands-on engineering lab bridging from-scratch Transformer fundamentals (`modern
 ```text
 llm-core-lab/
 ├── models/                 # Local MLX quantized weights (gitignored)
-│   ├── qwen3-0.6b-8bit/    # D3 8-bit quantized model
-│   └── qwen3-0.6b-4bit/    # D3 4-bit quantized model (planned)
+│   ├── qwen3-0.6b-8bit/    # Need to download by terminal
+│   └── qwen3-0.6b-4bit/    # Need to download by terminal
 ├── notes/
-│   └── anatomy.md          # D2 architecture comparison report
+│   └── anatomy.md          
 ├── src/
 │   ├── inspect_config.py   # D2 decoder config inspector
-│   ├── quantize_lab.py     # D3 MLX quantization benchmark (planned)
-│   ├── serve_compare.py    # D4 local serving benchmark on M1 (planned)
-│   └── llm_client.py       # D5 async client & telemetry (planned)
-├── showdown_v1.md          # D6 Banking77 model showdown (planned)
+│   ├── quantize_lab.py     # D3 MLX quantization benchmark 
+│   ├── serve_compare.py    # D4 local serving benchmark on M1 
+│   ├── bench_concurrery.py # D4 local serving benchmark on M1 
+│   └── llm_client.py       # D5 async client & telemetry 
+├── showdown_v1.md          # D6 Banking77 model showdown 
 ├── .gitignore              # Excludes .venv/ and local model weights
 ├── pyproject.toml          # Project metadata and dependencies
 ├── uv.lock                 # Locked dependency graph
@@ -65,22 +66,6 @@ uv run mlx_lm.convert --hf-path Qwen/Qwen3-0.6B --mlx-path models/qwen3-0.6b-4bi
 
 ## Findings Log
 
-### D2 — `Qwen/Qwen3-0.6B` Anatomy
-- **Attention:** `num_attention_heads = 16`, `num_key_value_heads = 8` → **GQA** (2 Query heads share each KV head pair).
-- **RoPE:** Pending inspection and comparison against `modern-minigpt-pytorch`.
-- **RMSNorm:** Pending inspection and comparison against LayerNorm in `modern-minigpt-pytorch`.
-
-### D3 — Quantization Lab (MLX)
-- **Setup:** Pure Python `uv` + `mlx-lm` pipeline targeting `Qwen/Qwen3-0.6B` (16-bit baseline vs 8-bit vs 4-bit MLX format).
-- **Results:** Benchmark table (disk/memory footprint, `tok/s`, and `Perplexity`) will be logged after conversion and evaluation runs finish.
-
-### D4 — Serving Lab (Mac M1 16 GB)
-- **Scope:** Local comparison executed on MacBook Pro M1 16 GB (`Qwen3-0.6B`).
-- **Known limitation:** `vLLM`'s primary advantages (`PagedAttention` and continuous batching at high concurrency) are optimized for NVIDIA CUDA GPUs; `vllm-metal` results on Apple Silicon are documented as local-runtime observations rather than production CUDA throughput.
-
-### D5–D6
-Results and benchmark tables will be added as each lab milestone is completed.
-
 # MLX Group-Wise Quantization Notes (`Qwen/Qwen3-0.6B`)
 
 ## Key Concepts
@@ -105,4 +90,63 @@ Runner: `src/serve_compare.py` (port `8080`, `/v1/chat/completions`, warm start)
 | `4P Concurrency` | - | - | - | Measure continuous batching effect |
 | `Repeated Prefix (Cache OFF)` | - | - | - | Full prompt recomputation |
 | `Repeated Prefix (Cache ON)` | - | - | - | Measure TTFT drop from RAM cache |
+
+
+
+## Concurrency & Caching Benchmark (`mlx_lm.server`)
+
+Measured via `src/bench_concurrency.py` on a MacBook Pro M1 (16 GB). All requests returned HTTP `200`. Latency values are per-request averages (with min–max across concurrent requests).
+
+### 1. Concurrency Baseline (Short Prompt)
+
+| Concurrency | Prompt Layout | Avg Latency | Range | Note |
+| --- | --- | --- | --- | --- |
+| 1 | `ID + Short prompt` | 1.19s | 1.19s | Single-request baseline |
+| 4 | `ID + Short prompt` | 1.75s | 1.74–1.78s | 1.47x latency for 4x load (concurrent batching active) |
+| 4 | `Short prompt + ID` | 1.58s | 1.58–1.60s | Small drop vs. `ID + Short prompt` |
+
+### 2. Long `SHARED_PREFIX` (`* 100`, `CONCURRENCY = 4`)
+
+| Prompt Layout | Request IDs | Run Type | Avg Latency | Range | Observed Behavior |
+| --- | --- | --- | --- | --- | --- |
+| `Prefix + ID` | `#0–#3` | Cold | 5.15s | 5.15–5.16s | Cache miss |
+| `Prefix + ID` | `#0–#3` | Repeat | 2.38s | 2.38–2.39s | Hit (2.16x faster, identical prompts repeated) |
+| `ID + Prefix` | `#0–#3` | Cold | 5.64s | 5.63–5.65s | Cache miss |
+| `ID + Prefix` | `#0–#3` | Repeat (4 runs) | 2.27–2.33s | 2.27–2.34s (+ one 3.16s spike) | Hit (identical prompts repeated; 1 outlier run) |
+| `ID + Prefix` | `#4–#7` | Fresh IDs | 5.37s | 5.36–5.38s | Cache miss |
+| `Prefix + ID` | `#8–#11` | Fresh IDs | 4.92s | 4.91–4.92s | Cache miss (possible eviction after `#4–#7`) |
+| `Prefix + ID` | `#12–#15` | Fresh IDs | 5.15s | 5.14–5.16s | Cache miss (matches initial cold latency) |
+| `Prefix + ID` | `#12–#15` | Repeat | 3.18s | 3.17–3.19s | Hit, `cached_tokens`: 812 / 813 |
+
+### Key Findings
+
+- **Batching works at `CONCURRENCY = 4`:** Scaling from 1 to 4 concurrent short requests increased latency by only **1.47x** (1.19s to 1.75s) rather than ~4x, and all 4 requests completed together.
+- **Exact prompt repeat hits cache:** Repeating the exact `#0–#3` prompts cut latency by more than 2x for both layouts (`Prefix + ID`: 5.15s to 2.38s; `ID + Prefix`: 5.64s to 2.27–2.33s steady).
+- **Cross-ID shared prefix reuse is NOT yet proven under `CONCURRENCY = 4`:** Brand-new IDs with the shared prefix in front (`#8–#11` at 4.92s and `#12–#15` at 5.15s) stayed near cold-start latency instead of dropping to ~2.3s.
+- **Next check (pending):** Run `CONCURRENCY = 1` sequentially with two fresh IDs (`#16`, then `#17`) using `Prefix + ID` to isolate whether this comes from concurrency batching or server caching behavior.
+- **MLX Version :** Version: 0.33.0
+
+## Prompt Caching Benchmark (`mlx_lm.server`)
+
+Tested with `CONCURRENCY = 4`, `prompt_tokens = 813`, `completion_tokens = 100`.
+
+### Environment
+- Hardware: MacBook Pro M1, 16 GB RAM
+- Model: Qwen3-0.6B
+- Server: `mlx_lm.server` (`mlx` and `mlx-lm` versions: run `uv pip show mlx mlx-lm`)
+
+### Results
+| Batch | Run Type | Mean Latency | Range | `cached_tokens` | Notes |
+| --- | --- | --- | --- | --- | --- |
+| `#12–#15` | Repeat | 3.18s | 3.17–3.19s | 812 / 813 | Exact-match hit |
+| `#16–#19` | Cold (new IDs) | 5.84s | 5.84–5.86s | 6 / 813 | Prefix miss after token 6 |
+| `#16–#19` | Warm (repeat) | 2.36s | 2.36–2.37s | 812 / 813 | Exact-match hit, 2.48x speedup |
+| `#20–#23` | Cold (seed, prefix first) | 6.39s | 6.39–6.40s | 3 / 814 | First run after moving ID to the end |
+| `#24–#27` | Shared prefix (new IDs) | 2.42s | 2.42–2.43s | 808 / 814 | 99.3% hit, 2.64x speedup vs `#20–#23` |
+
+### Key Findings
+- **Exact-match vs shared prefix:** Repeating the same ID hits `812 / 813` cached tokens (`2.36s`), while new IDs with `SHARED_PREFIX` first hit `808 / 814` (`2.42s`, `2.64x` faster than the `6.39s` cold seed).
+- **Root cause fixed:** Moving `Request #{request_id}` from the start to the end of the prompt resolved the 6-token miss (`#16–#19` cold); only the trailing 6 tokens (varying ID and closing template tokens) are reprocessed on new requests.
+- **Note:** Prompt length shifted from `813` to `814` tokens after reordering; all `cached_tokens` values come from `mlx_lm.server`'s OpenAI-style `usage` payload.
+
 
