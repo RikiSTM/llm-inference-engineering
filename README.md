@@ -8,7 +8,7 @@ Hands-on engineering lab bridging from-scratch Transformer fundamentals (`modern
 | :--- | :--- | :--- | :--- |
 | **D2** | **Decoder Anatomy Automation:** Script fetching `config.json` from `Qwen/Qwen3-0.6B` to map GQA/MQA, RoPE, and RMSNorm against `modern-minigpt-pytorch` (Phase 3) into a Markdown report. | `src/inspect_config.py` → `notes/anatomy.md` | In progress |
 | **D3** | **Quantization Lab (Pure Python / MLX):** Benchmark `Qwen/Qwen3-0.6B` via `mlx-lm` managed by `uv` (no external C++ binaries) across 16-bit (baseline), 8-bit, and 4-bit (MLX format) for unified memory, throughput (`tok/s`), and quality drop (`Perplexity`). | `src/quantize_lab.py` + report | In progress |
-| **D4** | **Serving Lab (Local Runtime Comparison on M1):** Compare local runtimes on MacBook Pro M1 16 GB (e.g., `Ollama` / `mlx-lm` server vs `vllm-metal`), documenting API patterns, latency, memory usage, and Apple Silicon vs CUDA concurrency limits. | `src/serve_compare.py` + report | Planned |
+| **D4** | **Serving Lab (Local Runtime Comparison on M1):** Compare local runtimes on MacBook Pro M1 16 GB (e.g., `Ollama` / `mlx-lm` server vs `vllm-metal`), documenting API patterns, latency, memory usage | `src/serve_compare.py` + report | Planned |
 | **D5** | **API Plumbing & Modern Telemetry:** Async client (`httpx` + `asyncio`) with `logprobs` extraction, structured output (`Pydantic`), retry + rate-limit handling, **TTFT** logging, and thinking vs output token separation. | `src/llm_client.py` | Planned |
 | **D6** | **Showdown v1:** Zero-shot Banking77 classification via the async client, comparing TF-IDF (classical ML) vs fine-tuned DistilBERT (Phase 2) vs zero-shot LLM (Phase 4). | `showdown_v1.md` | Planned |
 
@@ -94,3 +94,15 @@ Results and benchmark tables will be added as each lab milestone is completed.
 | :--- | :--- | ---: | ---: | :--- |
 | `qwen3-0.6b-8bit` | `bits=8, group_size=64` | `8.501` | `615M` | `+0.500` metadata + `~0.001` 16-bit norms |
 | `qwen3-0.6b-4bit` | `bits=4, group_size=64` | `4.501` | `331M` | ~46.2% smaller than 8-bit |
+
+# D4 Serving Lab — Qwen3-0.6B on `mlx_lm.server` (MacBook Pro M1 16GB)
+
+Runner: `src/serve_compare.py` (port `8080`, `/v1/chat/completions`, warm start)
+
+| Scenario | TTFT | Total Throughput | Peak RAM | Test Notes |
+|---|---:|---:|---:|---|
+| `1U Baseline` | 0.069s | 102 tok/s | - | Single-user reference |
+| `4P Concurrency` | - | - | - | Measure continuous batching effect |
+| `Repeated Prefix (Cache OFF)` | - | - | - | Full prompt recomputation |
+| `Repeated Prefix (Cache ON)` | - | - | - | Measure TTFT drop from RAM cache |
+
