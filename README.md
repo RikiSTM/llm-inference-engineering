@@ -1,4 +1,4 @@
-# llm-core-lab
+# llm-inference-engineering
 
 Hands-on engineering lab bridging from-scratch Transformer fundamentals (`modern-minigpt-pytorch`) to modern local LLM architecture inspection, quantization, serving, and async API telemetry.
 
@@ -150,3 +150,8 @@ Tested with `CONCURRENCY = 4`, `prompt_tokens = 813`, `completion_tokens = 100`.
 - **Note:** Prompt length shifted from `813` to `814` tokens after reordering; all `cached_tokens` values come from `mlx_lm.server`'s OpenAI-style `usage` payload.
 
 
+- **Streaming TTFT Concurrency (`src/bench_concurrency.py`)** — 4 concurrent requests via `httpx` async SSE streaming (`mlx_lm.server`):
+  - Status: 4/4 `200 OK`
+  - TTFT: `0.385s–0.394s` — first SSE JSON chunk received
+  - Latency: `2.491s–2.501s` — decode phase ~`2.106s`
+  - Note: `usage` metrics disabled in this baseline streaming pass
