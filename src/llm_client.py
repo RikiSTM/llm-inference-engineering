@@ -64,6 +64,7 @@ async def call_llm(
             },
         },
         "logprobs": True,
+        "top_logprobs": 5,
     }
 
     async with httpx.AsyncClient(timeout=timeout) as client:
