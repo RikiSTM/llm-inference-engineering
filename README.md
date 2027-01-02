@@ -5,22 +5,25 @@ Hands-on engineering lab bridging from-scratch Transformer fundamentals (`modern
 ## Project Structure
 
 ```text
-llm-core-lab/
-├── models/                 # Local MLX quantized weights (gitignored)
-│   ├── qwen3-0.6b-8bit/    # Need to download by terminal
-│   └── qwen3-0.6b-4bit/    # Need to download by terminal
+llm-inference-engineering/
+├── models/                  # Local MLX quantized weights (gitignored)
+│   ├── qwen3-0.6b-8bit/     # Download via terminal (see Quick Start)
+│   └── qwen3-0.6b-4bit/     # Download via terminal (see Quick Start)
 ├── notes/
-│   └── anatomy.md          
+│   └── anatomy.md           # Generated at runtime by inspect_config.py
 ├── src/
-│   ├── inspect_config.py   # D2 decoder config inspector
-│   ├── quantize_lab.py     # D3 MLX quantization benchmark 
-│   ├── serve_compare.py    # D4 local serving benchmark on M1 
-│   ├── bench_concurrery.py # D4 local serving benchmark on M1 
-│   └── llm_client.py       # D5 async client & telemetry 
-├── showdown_v1.md          # D6 Banking77 model showdown 
-├── .gitignore              # Excludes .venv/ and local model weights
-├── pyproject.toml          # Project metadata and dependencies
-├── uv.lock                 # Locked dependency graph
+│   ├── llm_core/            # Shared package
+│   │   └── __init__.py
+│   ├── inspect_config.py    # D2 decoder config inspector
+│   ├── quantize_lab.py      # D3 MLX quantization benchmark (local-only, not committed)
+│   ├── serve_compare.py     # D4 serving benchmark: TTFT & throughput on M1
+│   ├── bench_concurrency.py # D4 concurrent streaming TTFT benchmark
+│   ├── llm_client.py        # D5 async client, retries & telemetry
+│   ├── sampling_lab.py      # D5.5 temperature / top_p / min_p experiments
+│   └── logit_margin.py      # D5.5 logit margin inspection
+├── .gitignore               # Excludes .venv/ and local model weights
+├── pyproject.toml           # Project metadata and dependencies
+├── uv.lock                  # Locked dependency graph
 └── README.md
 ```
 
