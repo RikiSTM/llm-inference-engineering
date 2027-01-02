@@ -155,3 +155,65 @@ Tested with `CONCURRENCY = 4`, `prompt_tokens = 813`, `completion_tokens = 100`.
   - TTFT: `0.385s–0.394s` — first SSE JSON chunk received
   - Latency: `2.491s–2.501s` — decode phase ~`2.106s`
   - Note: `usage` metrics disabled in this baseline streaming pass
+
+## Sampling Lab (`src/sampling_lab.py`)
+
+A small debugging experiment to observe how `temperature` and `min_p` actually behave on a local `qwen3-0.6b` (4-bit quantized) HTTP server by comparing token-level `logprobs` against the final generated text (`message.content`).
+
+### Key Findings
+
+1. **`logprobs.content[i].token` can be a decoy**
+   On this local server setup, the `token` field returned inside `logprobs` always mirrored the `top-1` (`argmax`) candidate—even when `temperature > 0`. The actual sampled path only shows up when reading `choices[0].message.content` and tracing how the next step's context continues.
+   - Example (`temp=1.2`, step 1): `logprobs` reported `picked='Machine' (60.7%)`, while `message.content` actually started with `"I don't have..."`—confirmed by step 2 predicting `'Ġdon' (77.9%)`.
+
+2. **Higher `temperature` flattens the distribution**
+   - `temp=0.0` (greedy): `actual` matches `top-1` on every step (`"Machine is a term that can refer to several things"`).
+   - `temp=0.7`: Slight flattening lets close runner-ups win (e.g., `'Ġused'` at 28.7% tying `'Ġthat'`).
+   - `temp=1.2`: Tail tokens get boosted enough to flip the entire direction of the sentence (e.g., picking `'I'` at 13.5% or `'Ġfictional'` at 16.3%).
+
+3. **`min_p` acts as an adaptive cutoff—when `temperature > 0`**
+   `min_p` drops candidates whose probability falls below `min_p × top1_prob`.
+   - At `temp=0.0`, changing `min_p` from `0.0` to `0.95` has **zero effect** because greedy decoding already locks onto `top-1`.
+   - At `temp=0.7` and `1.2`, raising `min_p` progressively trims wild tail tokens and pulls the output back toward the greedy baseline.
+
+### Sample Results (`temp=1.2`, `top_p=1.0`)
+
+| `min_p` | Actual Output (`message.content`) | Observation |
+| :--- | :--- | :--- |
+| `0.0` | `Machine is a fictional concept in several contexts apart from` | No filter; tail tokens flip step 4 to `'fictional'` |
+| `0.1` | `Machine (or Machine Learning) refers to a system` | Allows `'Ġ('` (7.2%) past the ~5.4% cutoff—creative yet coherent |
+| `0.3` | `Machine is a term used in various contexts, but` | Cuts `'Ġ('` below the ~16.1% cutoff; pulls back to safe phrasing |
+| `0.95` | `Machine is a term that can refer to several things` | Sanity check passed: output locks identically to `temp=0.0` |
+
+### `top_p` vs `min_p` (`temp=1.2` and `temp=0.3`, single-run test)
+
+To compare both filters cleanly, I kept the other one turned off (`min_p=0.0` for `top_p` runs, `top_p=1.0` for `min_p` runs).
+
+#### `temp=1.2`
+
+| Config | `top_p` | `min_p` | Output (`message.content`) | Quick note |
+| :--- | :--- | :--- | :--- | :--- |
+| `baseline` | `1.0` | `0.0` | `Machine learning is a subfield of artificial intelligence focuses` | Starts fine, slips on grammar at the end (`focuses`) |
+| `top_p=0.9` | `0.9` | `0.0` | `Machine is a research team and company dedicated to improving` | Reads smoothly, just makes up a company |
+| `min_p=0.1` | `1.0` | `0.1` | `Machine is a fictional and conceptual concept in the game` | Bit clunky (`conceptual concept`) |
+| `top_p=0.5` | `0.5` | `0.0` | `Machine is a fictional concept that has been popularized` | Coherent; `'fictional'` still makes it past the cutoff |
+| `min_p=0.3` | `1.0` | `0.3` | `Machine is a fictional and often used term in the` | Natural flow, and `'fictional'` still clears `0.3` |
+
+#### `temp=0.3`
+
+| Config | `top_p` | `min_p` | Output (`message.content`) | Quick note |
+| :--- | :--- | :--- | :--- | :--- |
+| `baseline` | `1.0` | `0.0` | `Machine is a term often used in various fields,` | Safe and steady |
+| `top_p=0.9` | `0.9` | `0.0` | `Machine is a term used in various fields, but` | Nearly identical safe phrasing |
+| `min_p=0.1` | `1.0` | `0.1` | `Machine is a term used in various fields, but` | Same safe branch as above |
+| `top_p=0.5` | `0.5` | `0.0` | `Machine is a term that can refer to different things` | Close to greedy, picks `'different'` |
+| `min_p=0.3` | `1.0` | `0.3` | `Machine is a fictional and often used term in various` | Tight race: `'fictional'` still clears `0.3` |
+
+Lowering the temperature to `0.3` makes outputs noticeably steadier (4 out of 5 runs stick to `"Machine is a term..."`), while `temp=1.2` jumps around a lot depending on luck. Even at `temp=0.3`, a close runner-up like `'fictional'` (raw `16.3%` behind `'term'` at `22.3%`) stays around `35%` of top-1 after scaling, so it still slips past `min_p=0.3`. Since these are single runs (`n=1`), I wouldn't pick a winner off one table alone; multi-run sampling is still needed to compare filter consistency properly.
+
+
+
+### How to Run
+
+```bash
+uv run python src/sampling_lab.py
