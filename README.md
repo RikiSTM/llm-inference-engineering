@@ -2,16 +2,6 @@
 
 Hands-on engineering lab bridging from-scratch Transformer fundamentals (`modern-minigpt-pytorch`) to modern local LLM architecture inspection, quantization, serving, and async API telemetry.
 
-## Lab Roadmap (Patched v3)
-
-| Day | Topic & Technical Scope | Artifact | Status |
-| :--- | :--- | :--- | :--- |
-| **D2** | **Decoder Anatomy Automation:** Script fetching `config.json` from `Qwen/Qwen3-0.6B` to map GQA/MQA, RoPE, and RMSNorm against `modern-minigpt-pytorch` (Phase 3) into a Markdown report. | `src/inspect_config.py` → `notes/anatomy.md` | In progress |
-| **D3** | **Quantization Lab (Pure Python / MLX):** Benchmark `Qwen/Qwen3-0.6B` via `mlx-lm` managed by `uv` (no external C++ binaries) across 16-bit (baseline), 8-bit, and 4-bit (MLX format) for unified memory, throughput (`tok/s`), and quality drop (`Perplexity`). | `src/quantize_lab.py` + report | In progress |
-| **D4** | **Serving Lab (Local Runtime Comparison on M1):** Compare local runtimes on MacBook Pro M1 16 GB (e.g., `Ollama` / `mlx-lm` server vs `vllm-metal`), documenting API patterns, latency, memory usage | `src/serve_compare.py` + report | Planned |
-| **D5** | **API Plumbing & Modern Telemetry:** Async client (`httpx` + `asyncio`) with `logprobs` extraction, structured output (`Pydantic`), retry + rate-limit handling, **TTFT** logging, and thinking vs output token separation. | `src/llm_client.py` | Planned |
-| **D6** | **Showdown v1:** Zero-shot Banking77 classification via the async client, comparing TF-IDF (classical ML) vs fine-tuned DistilBERT (Phase 2) vs zero-shot LLM (Phase 4). | `showdown_v1.md` | Planned |
-
 ## Project Structure
 
 ```text
