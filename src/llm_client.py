@@ -93,7 +93,7 @@ async def call_llm(
             response.raise_for_status()
             data = response.json()
             print("RAW RESPONSE:", data)
-            return parse_response(response.json(), schema)
+            return parse_response(data, schema)
         
 
 
